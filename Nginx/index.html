@@ -318,6 +318,9 @@ async function sendMessage() {
     log('Message queued via Kafka: ' + JSON.stringify(data));
     userDiv.querySelector('.status').textContent = 'Sent via Kafka → awaiting Ollama answer...';
 
+    // Reload thread immediately to show the saved user message
+    loadThread(threadId);
+
     startPolling(threadId);
   } catch (e) {
     log('Error pushing to Kafka: ' + e.message, 'error');

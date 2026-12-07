@@ -94,10 +94,12 @@ async def _consume_requests():
                 thread = await create_thread(None)
                 thread_id = thread["id"]
                 print(f"[message] created thread={thread_id}")
+                # Save user message since api_chat didn't (no thread_id provided)
+                from database import add_message
+                await add_message(thread_id, "user", user_message)
 
             from database import add_message
-            await add_message(thread_id, "user", user_message)
-
+            # User message already saved by api_chat; call LLM then save assistant response
             from llm import get_llm_response
             assistant_text = await get_llm_response(thread_id, user_message, model)
 

@@ -82,6 +82,9 @@ async def api_chat(req: ChatRequest):
         thread = await create_thread(None)
         thread_id = thread["id"]
 
+    # Save user message to Postgres immediately (before Kafka)
+    await add_message(thread_id, "user", req.message)
+
     await publish_chat_request(thread_id, req.message, req.model)
     print(f"[api] produced request to Kafka thread={thread_id}")
     return ChatResponse(thread_id=thread_id, status="queued")
