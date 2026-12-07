@@ -144,7 +144,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-
 <script>
 const API = '/api';
 let currentThreadId = null;
-let pollTimer = null;
+let pollTimers = {};
 let lastSentAt = null;
 
 const sidebar = document.getElementById('sidebar');
@@ -236,7 +236,9 @@ async function loadThreads() {
 
 async function loadThread(threadId) {
   currentThreadId = threadId;
-  if (pollTimer) clearInterval(pollTimer);
+  // Clear all polling timers
+  Object.keys(pollTimers).forEach(k => clearInterval(pollTimers[k]));
+  pollTimers = {};
   try {
     const res = await fetch(`${API}/threads/${threadId}`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -277,7 +279,8 @@ async function deleteThread(threadId) {
     chatHeader.textContent = 'Select a thread';
     emptyState.style.display = 'flex';
     chatMessages.innerHTML = '';
-    if (pollTimer) clearInterval(pollTimer);
+    Object.keys(pollTimers).forEach(k => clearInterval(pollTimers[k]));
+    pollTimers = {};
   }
   loadThreads();
 }
@@ -296,7 +299,6 @@ async function sendMessage() {
   if (!text || !currentThreadId) return;
   questionInput.value = '';
   questionInput.style.height = 'auto';
-  sendBtn.disabled = true;
 
   const userDiv = appendMessage('user', text);
   scrollBottom();
@@ -312,24 +314,23 @@ async function sendMessage() {
       body: JSON.stringify({ thread_id: currentThreadId, message: text, model: modelInput.value }),
     });
     const data = await res.json();
-    currentThreadId = data.thread_id || currentThreadId;
+    const threadId = data.thread_id || currentThreadId;
     log('Message queued via Kafka: ' + JSON.stringify(data));
     userDiv.querySelector('.status').textContent = 'Sent via Kafka → awaiting Ollama answer...';
+
+    startPolling(threadId);
   } catch (e) {
     log('Error pushing to Kafka: ' + e.message, 'error');
     appendMessage('assistant', 'Error queuing message: ' + e.message);
     scrollBottom();
-    sendBtn.disabled = false;
     return;
   }
-
-  startPolling(currentThreadId);
 }
 
 function startPolling(threadId) {
-  if (pollTimer) clearInterval(pollTimer);
+  if (pollTimers[threadId]) clearInterval(pollTimers[threadId]);
   const sentAfter = lastSentAt;
-  pollTimer = setInterval(async () => {
+  pollTimers[threadId] = setInterval(async () => {
     try {
       const res = await fetch(`${API}/threads/${threadId}/response`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -345,13 +346,11 @@ function startPolling(threadId) {
           if (statusEl) statusEl.textContent = 'Received from Kafka → Ollama';
           scrollBottom();
         }
-        clearInterval(pollTimer);
-        pollTimer = null;
-        sendBtn.disabled = false;
+        clearInterval(pollTimers[threadId]);
+        delete pollTimers[threadId];
       }
     } catch (e) {
       log('Polling error: ' + e.message, 'error');
-      // Don't clear timer - keep polling, but show error in UI
       const statusEl = chatMessages.querySelector('.message.user:last-child .status');
       if (statusEl) statusEl.textContent = 'Connection lost to chat backend...';
     }
